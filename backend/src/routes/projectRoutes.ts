@@ -86,6 +86,18 @@ import {
 
 router.post("/:id/tasks", authenticateToken, createTask);
 
+// Génération de tâches par l'IA
+import { generateTasks } from "../controllers/aiController";
+
+/**
+ * @route   POST /projects/:id/tasks/generate
+ * @desc    Proposer des tâches générées par l'IA (Gemini), sans les enregistrer
+ * @access  Private (nécessite un token JWT valide et accès au projet)
+ * @header  Authorization: Bearer <token>
+ * @body    { prompt: string }
+ */
+router.post("/:id/tasks/generate", authenticateToken, generateTasks);
+
 /**
  * @route   GET /projects/:id/tasks
  * @desc    Récupérer toutes les tâches d'un projet

@@ -30,13 +30,15 @@ const PORT = process.env.PORT || 8000;
 // Middleware de sécurité
 app.use(helmet());
 
-// Middleware CORS
+// Middleware CORS : origines autorisées à appeler l'API depuis un navigateur.
+// En production, l'adresse du front est lue dans FRONTEND_URL.
 app.use(
   cors({
-    origin:
-      process.env.NODE_ENV === "production"
-        ? ["https://votre-domaine.com"]
-        : ["http://localhost:8000", "http://localhost:8001"],
+    origin: [
+      "http://localhost:8000",
+      "http://localhost:8001",
+      ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+    ],
     credentials: true,
   })
 );
