@@ -7,8 +7,11 @@ import { Button } from "@/components/ui/Button";
 import { FormError } from "@/components/ui/FormError";
 import { useModalForm } from "@/hooks/useModalForm";
 import { formatCommentDate } from "@/lib/format";
+import { getToken } from "@/lib/token";
 import { getDisplayName, getUserInitials } from "@/lib/user";
+import { readText, validateRequiredText } from "@/lib/validation";
 import type { TaskComment, User } from "@/types/api";
+import type { FormState } from "@/types/forms";
 
 type TaskCommentsProps = {
   projectId: string;
@@ -17,6 +20,28 @@ type TaskCommentsProps = {
   currentUser: User;
 };
 
+/** Ajout d'un commentaire (1 à 2000 caractères). */
+async function addComment(
+  projectId: string,
+  taskId: string,
+  formData: FormData,
+): Promise<FormState> {
+  const content = readText(formData, "content");
+  const contentError = validateRequiredText(content, { label: "le commentaire", max: 2000 });
+  if (contentError) return { fieldErrors: { content: contentError } };
+
+  const result = await fetch(
+    `${process.env.NEXT_PUBLIC_API_URL}/projects/${projectId}/tasks/${taskId}/comments`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+      body: JSON.stringify({ content }),
+    },
+  ).then((res) => res.json());
+  if (!result.success) return { message: result.message };
+  return { success: "Commentaire publié." };
+}
+
 /** Fil de commentaires d'une tâche (composant « Comment ») et ajout d'un commentaire. */
 export function TaskComments({ projectId, taskId, comments, currentUser }: TaskCommentsProps) {
   const [content, setContent] = useState("");
@@ -24,8 +49,7 @@ export function TaskComments({ projectId, taskId, comments, currentUser }: TaskC
   const errorId = `${textareaId}-error`;
 
   const { state, isPending, formProps } = useModalForm({
-    url: `/api/projects/${projectId}/tasks/${taskId}/comments`,
-    method: "POST",
+    submit: (formData) => addComment(projectId, taskId, formData),
     onSuccess: () => setContent(""),
   });
 

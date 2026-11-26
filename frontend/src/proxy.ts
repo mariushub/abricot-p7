@@ -1,9 +1,22 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { TOKEN_COOKIE_NAME, isTokenExpired } from "@/lib/session";
+import { TOKEN_COOKIE_NAME } from "@/lib/token";
 
 /** Pages accessibles sans être connecté. Toutes les autres sont protégées. */
 const AUTH_PAGES = ["/login", "/register"];
+
+/**
+ * Vrai si le token est expiré (champ `exp` du JWT) ou illisible. La signature
+ * n'est pas vérifiée ici : seul le backend, qui détient la clé secrète, peut le faire.
+ */
+function isTokenExpired(token: string): boolean {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8"));
+    return typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
 
 /**
  * Contrôle d'accès exécuté avant chaque requête de page.
@@ -11,7 +24,7 @@ const AUTH_PAGES = ["/login", "/register"];
  * - Un utilisateur déjà connecté qui ouvre /login ou /register est renvoyé
  *   vers le tableau de bord.
  * Le proxy ne vérifie que la présence et la date d'expiration du token : sa
- * signature est vérifiée par le backend, à chaque appel d'une route /api.
+ * signature est vérifiée par le backend, à chaque appel.
  */
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -42,7 +55,7 @@ export async function proxy(request: NextRequest) {
 
 async function isTokenAcceptedByBackend(token: string): Promise<boolean> {
   try {
-    const response = await fetch(`${process.env.API_URL}/auth/profile`, {
+    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/profile`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     return response.ok;
@@ -52,9 +65,6 @@ async function isTokenAcceptedByBackend(token: string): Promise<boolean> {
 }
 
 export const config = {
-  // Le proxy ne s'exécute que sur les pages : ni sur les routes /api (elles
-  // répondent 401 elles-mêmes sans session), ni sur les fichiers statiques.
-  matcher: [
-    "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
-  ],
+  // Le proxy ne s'exécute que sur les pages, pas sur les fichiers statiques.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)"],
 };

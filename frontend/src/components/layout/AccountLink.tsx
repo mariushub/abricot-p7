@@ -3,21 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { useApi } from "@/hooks/useApi";
-import { getUserInitials } from "@/lib/user";
-import type { User } from "@/types/api";
-
-/** Pastille « Mon compte » de l'en-tête, avec les initiales de l'utilisateur connecté. */
-export function AccountLink() {
+/** Pastille « Mon compte » de l'en-tête, active sur la page « Mon compte ». */
+export function AccountLink({ initials }: { initials: string | null }) {
   const pathname = usePathname();
-  const { data } = useApi<{ user: User }>("/api/account");
-
-  return (
-    <AccountLinkView
-      initials={data ? getUserInitials(data.user) : null}
-      isActive={pathname === "/account"}
-    />
-  );
+  return <AccountLinkView initials={initials} isActive={pathname === "/account"} />;
 }
 
 type AccountLinkViewProps = {

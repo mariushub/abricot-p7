@@ -5,28 +5,31 @@ import { useId, useRef, useState, useTransition } from "react";
 import { ChevronDownIcon } from "@/components/icons/ChevronDownIcon";
 import { CloseIcon } from "@/components/icons/CloseIcon";
 import { pluralize } from "@/lib/format";
+import { getToken } from "@/lib/token";
 import { getDisplayName } from "@/lib/user";
 import type { User } from "@/types/api";
 
 type ContributorPickerProps = {
   /** Contributeurs déjà présents (modification d'un projet). */
   defaultSelected?: User[];
-  /** Utilisateurs à ne pas proposer (le propriétaire du projet). */
+  /** Utilisateurs à ne pas proposer (l'utilisateur connecté, le propriétaire du projet). */
   excludedUserIds?: string[];
 };
 
 const SEARCH_DELAY_MS = 250;
 
-/** Recherche d'utilisateurs via GET /api/users/search (liste vide en cas d'erreur). */
+/**
+ * Recherche d'utilisateurs par nom ou email (liste vide en cas d'erreur).
+ * Le backend exige au moins 2 caractères et renvoie 10 résultats au maximum.
+ */
 async function searchUsers(query: string): Promise<User[]> {
-  try {
-    const response = await fetch(`/api/users/search?query=${encodeURIComponent(query)}`);
-    if (!response.ok) return [];
-    const { users } = await response.json();
-    return users;
-  } catch {
-    return [];
-  }
+  const result = await fetch(
+    `${process.env.NEXT_PUBLIC_API_URL}/users/search?query=${encodeURIComponent(query)}`,
+    { headers: { Authorization: `Bearer ${getToken()}` } },
+  )
+    .then((res) => res.json())
+    .catch(() => null);
+  return result?.success ? result.data.users : [];
 }
 
 /**

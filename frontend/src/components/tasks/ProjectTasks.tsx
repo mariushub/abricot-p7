@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
@@ -12,9 +13,9 @@ import { TaskForm } from "@/components/tasks/TaskForm";
 import { Modal } from "@/components/ui/Modal";
 import { SearchField } from "@/components/ui/SearchField";
 import { ViewSwitcher, type ViewOption } from "@/components/ui/ViewSwitcher";
-import { notifyDataChanged, sendToApi } from "@/lib/api-client";
 import { pluralize } from "@/lib/format";
 import type { ProjectPerson } from "@/lib/projects";
+import { getToken } from "@/lib/token";
 import { compareTasksByUrgency, matchesTaskSearch, TASK_STATUS_LABELS } from "@/lib/tasks";
 import type { Task, TaskStatus, User } from "@/types/api";
 
@@ -44,6 +45,7 @@ export function ProjectTasks({ projectId, tasks, people, currentUser }: ProjectT
   const [query, setQuery] = useState("");
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const statusSelectId = useId();
+  const router = useRouter();
 
   const visibleTasks = tasks
     .filter((task) => statusFilter === "ALL" || task.status === statusFilter)
@@ -52,13 +54,18 @@ export function ProjectTasks({ projectId, tasks, people, currentUser }: ProjectT
 
   async function handleDelete(task: Task) {
     if (!window.confirm(`Supprimer la tâche « ${task.title} » et ses commentaires ?`)) return;
-    const result = await sendToApi(`/api/projects/${projectId}/tasks/${task.id}`, "DELETE");
+    // Le backend supprime aussi les commentaires de la tâche.
+    const result = await fetch(
+      `${process.env.NEXT_PUBLIC_API_URL}/projects/${projectId}/tasks/${task.id}`,
+      { method: "DELETE", headers: { Authorization: `Bearer ${getToken()}` } },
+    ).then((res) => res.json());
     if (!result.success) {
       toast.error(result.message);
       return;
     }
-    toast.success(result.success);
-    notifyDataChanged();
+    toast.success("La tâche a été supprimée.");
+    // La page refait ses fetch : la tâche disparaît de la liste.
+    router.refresh();
   }
 
   return (

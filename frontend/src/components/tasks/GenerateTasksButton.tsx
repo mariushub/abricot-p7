@@ -1,20 +1,21 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { toast } from "sonner";
 
 import { PencilIcon } from "@/components/icons/PencilIcon";
 import { SparkleIcon } from "@/components/icons/SparkleIcon";
 import { TrashIcon } from "@/components/icons/TrashIcon";
+import { saveTask } from "@/components/tasks/TaskForm";
 import { Button } from "@/components/ui/Button";
 import { FormError } from "@/components/ui/FormError";
 import { Modal } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
 import { useFocusFirstInvalidField } from "@/hooks/useFocusFirstInvalidField";
-import { notifyDataChanged, sendToApi } from "@/lib/api-client";
+import { getToken } from "@/lib/token";
 import { readText, validateRequiredText } from "@/lib/validation";
 import type { GeneratedTask } from "@/types/api";
-import type { FormState } from "@/types/forms";
 
 /**
  * Bouton « IA » de la page projet et sa modale (maquettes « Modale création de
@@ -75,27 +76,38 @@ function AiTasksPanel({ projectId, tasks, onTasksChange, onDone }: AiTasksPanelP
   const [error, setError] = useState<string>();
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const router = useRouter();
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
 
   async function handleGenerate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    setIsGenerating(true);
+    const prompt = readText(new FormData(form), "prompt");
+    // Mêmes règles que le backend : 5 à 500 caractères.
+    const invalidPrompt = validateRequiredText(prompt, { label: "la demande", min: 5, max: 500 });
+    setPromptError(invalidPrompt);
     setError(undefined);
-    const result = (await sendToApi(
-      `/api/projects/${projectId}/tasks/generate`,
-      "POST",
-      new FormData(form),
-    )) as FormState & { tasks?: GeneratedTask[] };
+    if (invalidPrompt) return;
+
+    // Route IA du backend : il appelle Gemini et renvoie les tâches proposées.
+    setIsGenerating(true);
+    const result = await fetch(
+      `${process.env.NEXT_PUBLIC_API_URL}/projects/${projectId}/tasks/generate`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` },
+        body: JSON.stringify({ prompt }),
+      },
+    )
+      .then((res) => res.json())
+      .catch(() => ({ message: "Le serveur est injoignable. Réessayez dans quelques instants." }));
     setIsGenerating(false);
 
-    setPromptError(result.fieldErrors?.prompt);
-    const generatedTasks = result.tasks;
-    if (generatedTasks) {
+    if (result.success) {
       // Une nouvelle demande complète la liste, comme dans une conversation.
-      onTasksChange((current) => [...current, ...generatedTasks]);
+      onTasksChange((current) => [...current, ...result.data.tasks]);
       form.reset();
-    } else if (!result.fieldErrors) {
+    } else {
       setError(result.message);
     }
   }
@@ -104,14 +116,14 @@ function AiTasksPanel({ projectId, tasks, onTasksChange, onDone }: AiTasksPanelP
     setIsSaving(true);
     setError(undefined);
 
-    // Chaque tâche passe par la route de création habituelle (mêmes validations).
+    // Chaque tâche passe par la création habituelle (mêmes validations).
     let created = 0;
     for (const task of tasks) {
       const formData = new FormData();
       formData.set("title", task.title);
       formData.set("description", task.description);
       formData.set("dueDate", task.dueDate);
-      const result = await sendToApi(`/api/projects/${projectId}/tasks`, "POST", formData);
+      const result = await saveTask(projectId, undefined, formData);
       if (!result.success) {
         setError(`La tâche « ${task.title} » n'a pas pu être ajoutée : ${result.message ?? ""}`);
         break;
@@ -120,7 +132,8 @@ function AiTasksPanel({ projectId, tasks, onTasksChange, onDone }: AiTasksPanelP
     }
     setIsSaving(false);
 
-    if (created > 0) notifyDataChanged();
+    // La page refait ses fetch : les nouvelles tâches apparaissent.
+    if (created > 0) router.refresh();
     if (created === tasks.length) {
       toast.success(created > 1 ? `${created} tâches ajoutées.` : "1 tâche ajoutée.");
       onDone();

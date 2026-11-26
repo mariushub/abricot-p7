@@ -4,6 +4,20 @@ import { Suspense } from "react";
 import { AccountLink, AccountLinkView } from "@/components/layout/AccountLink";
 import { MainNavigation, MainNavigationView } from "@/components/layout/MainNavigation";
 import { Logo } from "@/components/ui/Logo";
+import { fetchBackend } from "@/lib/backend";
+import { getUserInitials } from "@/lib/user";
+
+/**
+ * Pastille du compte avec les initiales de l'utilisateur, lues sur le backend.
+ * La page affichée demande aussi le profil : Next ne fait qu'un seul appel pour
+ * deux fetch identiques dans le même rendu.
+ */
+async function CurrentAccountLink() {
+  // Backend injoignable : la pastille reste vide, la page affiche l'erreur.
+  const profile = await fetchBackend("/auth/profile").catch(() => null);
+
+  return <AccountLink initials={profile?.success ? getUserInitials(profile.data.user) : null} />;
+}
 
 /** En-tête des pages connectées : logo, navigation principale et accès au compte. */
 export function Header() {
@@ -26,9 +40,9 @@ export function Header() {
           <MainNavigation />
         </Suspense>
 
-        {/* Même raison : la pastille lit l'URL pour savoir si « Mon compte » est la page active. */}
+        {/* Même raison, et le profil est lu à la requête (cookie). */}
         <Suspense fallback={<AccountLinkView initials={null} isActive={false} />}>
-          <AccountLink />
+          <CurrentAccountLink />
         </Suspense>
       </div>
     </header>

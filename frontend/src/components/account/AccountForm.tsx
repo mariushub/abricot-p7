@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useEffect } from "react";
 import { toast } from "sonner";
 
@@ -7,8 +8,14 @@ import { Button } from "@/components/ui/Button";
 import { FormError } from "@/components/ui/FormError";
 import { TextField } from "@/components/ui/TextField";
 import { useFocusFirstInvalidField } from "@/hooks/useFocusFirstInvalidField";
-import { notifyDataChanged, sendToApi } from "@/lib/api-client";
-import { PASSWORD_RULES } from "@/lib/validation";
+import { getToken } from "@/lib/token";
+import {
+  hasErrors,
+  PASSWORD_RULES,
+  readText,
+  validateEmail,
+  validateNewPassword,
+} from "@/lib/validation";
 import type { FormState } from "@/types/forms";
 
 type AccountFormProps = {
@@ -17,32 +24,98 @@ type AccountFormProps = {
   email: string;
 };
 
-/** État du formulaire : réponse de la route /api, plus les valeurs saisies à réafficher. */
+/** État du formulaire : résultat de l'envoi, plus les valeurs saisies à réafficher. */
 type AccountFormState = FormState & { values?: AccountFormProps };
 
 const INITIAL_STATE: AccountFormState = {};
 
-/** Envoie le formulaire à PUT /api/account. */
-async function updateAccount(
-  _previousState: AccountFormState,
-  formData: FormData,
-): Promise<AccountFormState> {
-  const result = await sendToApi("/api/account", "PUT", formData);
-  // Le nom a pu être enregistré même si le mot de passe a échoué : on recharge
-  // l'utilisateur affiché (initiales de l'en-tête, titre de la page).
-  notifyDataChanged();
+/**
+ * Met à jour le profil (nom complet + email), puis le mot de passe s'il est
+ * renseigné, avec fetch (token lu dans le cookie). Le backend ne stocke qu'un
+ * champ « name » : prénom et nom y sont réunis.
+ */
+async function saveAccount(formData: FormData): Promise<FormState> {
+  const lastName = readText(formData, "lastName");
+  const firstName = readText(formData, "firstName");
+  const email = readText(formData, "email");
+  const newPassword = String(formData.get("newPassword") ?? "");
+  const currentPassword = String(formData.get("currentPassword") ?? "");
+  const name = [firstName, lastName].filter(Boolean).join(" ");
+
+  const fieldErrors = {
+    email: validateEmail(email),
+    lastName: name && name.length < 2 ? "Le nom doit contenir au moins 2 caractères." : undefined,
+    newPassword: newPassword ? validateNewPassword(newPassword) : undefined,
+    currentPassword:
+      newPassword && !currentPassword
+        ? "Saisissez votre mot de passe actuel pour le modifier."
+        : undefined,
+  };
+  if (hasErrors(fieldErrors)) return { fieldErrors };
+
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` };
+
+  // Le backend refuse un nom vide : sans nom saisi, on ne modifie que l'email.
+  const profileResponse = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/profile`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify(name ? { name, email } : { email }),
+  });
+  if (profileResponse.status === 409) {
+    return { fieldErrors: { email: "Cet email est déjà utilisé par un autre compte." } };
+  }
+  const profileResult = await profileResponse.json();
+  if (!profileResult.success) return { message: profileResult.message };
+
+  if (newPassword) {
+    const passwordResponse = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/password`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    if (!passwordResponse.ok) {
+      const passwordResult = await passwordResponse.json();
+      // Le profil a été enregistré, seul le mot de passe a échoué. Ici, le 401
+      // du backend signifie « mot de passe actuel incorrect ».
+      return {
+        message: "Vos informations ont été enregistrées, mais pas le nouveau mot de passe.",
+        fieldErrors:
+          passwordResponse.status === 401
+            ? { currentPassword: "Le mot de passe actuel est incorrect." }
+            : { newPassword: passwordResult.message },
+      };
+    }
+  }
+
   return {
-    ...result,
-    values: {
-      lastName: String(formData.get("lastName") ?? ""),
-      firstName: String(formData.get("firstName") ?? ""),
-      email: String(formData.get("email") ?? ""),
-    },
+    success: newPassword
+      ? "Vos informations et votre mot de passe ont été mis à jour."
+      : "Vos informations ont été mises à jour.",
   };
 }
 
 /** Formulaire « Mon compte » : nom, prénom, email et changement de mot de passe. */
 export function AccountForm({ firstName, lastName, email }: AccountFormProps) {
+  const router = useRouter();
+
+  async function updateAccount(
+    _previousState: AccountFormState,
+    formData: FormData,
+  ): Promise<AccountFormState> {
+    const result = await saveAccount(formData);
+    // Le nom a pu être enregistré même si le mot de passe a échoué : la page
+    // refait ses fetch (titre de la page, initiales de l'en-tête).
+    router.refresh();
+    return {
+      ...result,
+      values: {
+        lastName: String(formData.get("lastName") ?? ""),
+        firstName: String(formData.get("firstName") ?? ""),
+        email: String(formData.get("email") ?? ""),
+      },
+    };
+  }
+
   const [state, formAction, isPending] = useActionState(updateAccount, INITIAL_STATE);
   const formRef = useFocusFirstInvalidField(state);
 

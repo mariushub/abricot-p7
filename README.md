@@ -2,10 +2,10 @@
 
 Application SaaS de gestion de projet pour freelances : projets, tâches, commentaires et tableaux de bord.
 
-| Dossier                  | Contenu                                                                 |
-| ------------------------ | ----------------------------------------------------------------------- |
-| [`backend/`](backend)    | API REST fournie (Express, Prisma, SQLite) – port 8000                  |
-| [`frontend/`](frontend)  | Interface développée pour le projet (Next.js 16, React 19, TypeScript, Tailwind CSS 4) – port 8001 |
+| Dossier                 | Contenu                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------- |
+| [`backend/`](backend)   | API REST fournie (Express, Prisma, SQLite) – port 8000                                             |
+| [`frontend/`](frontend) | Interface développée pour le projet (Next.js 16, React 19, TypeScript, Tailwind CSS 4) – port 8001 |
 
 Le document de spécifications fonctionnelles est à la racine (PDF).
 
@@ -22,7 +22,7 @@ cd P7
 
 ```bash
 cd backend
-cp .env.example .env        # puis remplacer JWT_SECRET par une valeur aléatoire
+cp .env.example .env        # puis remplacer JWT_SECRET par une valeur aléatoire et renseigner GEMINI_API_KEY (IA)
 npm install
 npx prisma generate
 npx prisma migrate deploy
@@ -36,7 +36,7 @@ npm run dev                 # http://localhost:8000 (Swagger : /api-docs)
 
 ```bash
 cd frontend
-cp .env.example .env        # URL du backend (API_URL)
+cp .env.example .env        # URL du backend (NEXT_PUBLIC_API_URL)
 npm install
 npm run dev                 # http://localhost:8001
 ```

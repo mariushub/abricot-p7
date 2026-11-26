@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   startTransition,
   useActionState,
@@ -11,13 +12,11 @@ import {
 import { toast } from "sonner";
 
 import { useFocusFirstInvalidField } from "@/hooks/useFocusFirstInvalidField";
-import { notifyDataChanged, sendToApi } from "@/lib/api-client";
 import type { FormState } from "@/types/forms";
 
 type ModalFormOptions = {
-  /** Route /api qui reçoit le formulaire. */
-  url: string;
-  method: "POST" | "PUT";
+  /** Valide le formulaire et l'envoie au backend avec fetch. */
+  submit: (formData: FormData) => Promise<FormState>;
   onSuccess: () => void;
   /** Vrai si les champs obligatoires sont déjà remplis (modification). */
   initiallyComplete?: boolean;
@@ -25,36 +24,32 @@ type ModalFormOptions = {
 
 /**
  * Logique commune aux formulaires des modales (projets, tâches, commentaires) :
- * - envoi du formulaire à une route /api, sans réinitialisation automatique des
+ * - envoi du formulaire par `submit`, sans réinitialisation automatique des
  *   champs (React vide le formulaire après une action passée en `action=`, ce qui
  *   effacerait la saisie en cas d'erreur) ;
- * - en cas de réussite : notification, rechargement des données affichées et
- *   rappel `onSuccess` ;
+ * - en cas de réussite : notification, rechargement de la page (router.refresh :
+ *   ses fetch sont refaits) et rappel `onSuccess` ;
  * - bouton actif seulement quand les champs obligatoires sont remplis ;
  * - focus sur le premier champ en erreur.
  */
-export function useModalForm({
-  url,
-  method,
-  onSuccess,
-  initiallyComplete = false,
-}: ModalFormOptions) {
+export function useModalForm({ submit, onSuccess, initiallyComplete = false }: ModalFormOptions) {
   const [state, formAction, isPending] = useActionState(
-    (_previousState: FormState, formData: FormData) => sendToApi(url, method, formData),
+    (_previousState: FormState, formData: FormData) => submit(formData),
     {},
   );
   const [isComplete, setIsComplete] = useState(initiallyComplete);
   const formRef = useFocusFirstInvalidField(state);
+  const router = useRouter();
 
   // useEffectEvent : utilise toujours la dernière version de onSuccess, sans
   // relancer l'effet quand le parent en crée une nouvelle à chaque rendu.
   const handleSuccess = useEffectEvent((message: string) => {
     toast.success(message);
-    notifyDataChanged();
+    router.refresh();
     onSuccess();
   });
 
-  // Une seule fois par nouvelle réponse de la route /api.
+  // Une seule fois par nouvelle réponse.
   useEffect(() => {
     if (state.success) handleSuccess(state.success);
   }, [state]);

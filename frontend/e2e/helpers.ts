@@ -31,37 +31,41 @@ export async function login(page: Page, email: string) {
 }
 
 /**
- * Client HTTP connecté aux routes /api du front, sans navigateur : sert à
- * préparer les données d'un test et à les supprimer ensuite.
+ * Client HTTP connecté au backend, sans navigateur : sert à préparer les
+ * données d'un test et à les supprimer ensuite. Il se connecte par
+ * POST /auth/login, puis envoie le token dans l'en-tête Authorization.
  */
 export async function apiAs(email: string): Promise<APIRequestContext> {
-  const api = await request.newContext({
-    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:8001",
-  });
-  const response = await api.post("/api/auth/login", { multipart: { email, password: PASSWORD } });
+  const baseURL = process.env.E2E_API_URL ?? "http://localhost:8000";
+  const loginContext = await request.newContext({ baseURL });
+  const response = await loginContext.post("/auth/login", { data: { email, password: PASSWORD } });
   expect(response.ok(), `connexion de ${email}`).toBeTruthy();
-  return api;
+  const { data } = await response.json();
+  await loginContext.dispose();
+
+  return request.newContext({
+    baseURL,
+    extraHTTPHeaders: { Authorization: `Bearer ${data.token}` },
+  });
 }
 
-/** Crée un projet par la route /api et renvoie son identifiant. */
+/** Crée un projet par le backend et renvoie son identifiant. */
 export async function createProject(
   api: APIRequestContext,
   { name, contributors = [] }: { name: string; contributors?: string[] },
 ) {
-  const form = new FormData();
-  form.append("name", name);
-  form.append("description", "Projet créé par un test end-to-end");
-  for (const email of contributors) form.append("contributors", email);
-  expect((await api.post("/api/projects", { multipart: form })).ok()).toBeTruthy();
-
-  const { projects } = await (await api.get("/api/projects")).json();
-  return projects.find((project: { name: string }) => project.name === name).id as string;
+  const response = await api.post("/projects", {
+    data: { name, description: "Projet créé par un test end-to-end", contributors },
+  });
+  expect(response.ok()).toBeTruthy();
+  const { data } = await response.json();
+  return data.project.id as string;
 }
 
 /** Supprime les projets portant ces noms (nettoyage) ; ignore ceux qui n'existent plus. */
 export async function deleteProjects(api: APIRequestContext, names: string[]) {
-  const { projects } = await (await api.get("/api/projects")).json();
-  for (const project of projects as { id: string; name: string }[]) {
-    if (names.includes(project.name)) await api.delete(`/api/projects/${project.id}`);
+  const { data } = await (await api.get("/projects")).json();
+  for (const project of data.projects as { id: string; name: string }[]) {
+    if (names.includes(project.name)) await api.delete(`/projects/${project.id}`);
   }
 }

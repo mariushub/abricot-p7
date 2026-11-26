@@ -11,16 +11,16 @@ test.describe("Tableau de bord", () => {
     // la plus proche, le Kanban s'ouvre donc sur son mois.
     const alice = await apiAs("alice@example.com");
     const projectId = await createProject(alice, { name: projectName });
-    const { user } = await (await alice.get("/api/account")).json();
-    const form = new FormData();
-    form.append("title", taskTitle);
-    form.append("description", "Tâche créée par un test end-to-end");
-    form.append("dueDate", dateInDays(2));
-    form.append("status", "TODO");
-    form.append("assigneeIds", user.id);
-    expect((await alice.post(`/api/projects/${projectId}/tasks`, { multipart: form })).ok()).toBe(
-      true,
-    );
+    const { data } = await (await alice.get("/auth/profile")).json();
+    const response = await alice.post(`/projects/${projectId}/tasks`, {
+      data: {
+        title: taskTitle,
+        description: "Tâche créée par un test end-to-end",
+        dueDate: `${dateInDays(2)}T00:00:00.000Z`,
+        assigneeIds: [data.user.id],
+      },
+    });
+    expect(response.ok()).toBe(true);
     await alice.dispose();
   });
 

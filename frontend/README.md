@@ -17,50 +17,39 @@ npm run dev
 
 L'application est disponible sur [http://localhost:8001](http://localhost:8001).
 
-> Le port **8001** est imposé par la configuration CORS du backend, qui n'accepte que les origines `localhost:8000` et `localhost:8001`.
+> Le port **8001** est imposé par la configuration CORS du backend, qui accepte les origines `localhost:8000` et `localhost:8001` (et, en production, l'adresse définie par `FRONTEND_URL` dans le `.env` du backend).
 
 Comptes de test (créés par le seed du backend) : `alice@example.com`, `bob@example.com`… mot de passe `P@ssword123`.
 
 ### Variable d'environnement
 
-| Variable  | Valeur dans `.env.example` | Rôle                                        |
-| --------- | -------------------------- | ------------------------------------------- |
-| `API_URL` | `http://localhost:8000`    | URL du backend, lue uniquement côté serveur |
+| Variable              | Valeur dans `.env.example` | Rôle                                                                             |
+| --------------------- | -------------------------- | -------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000`    | URL du backend, lue par le serveur et par le navigateur (préfixe `NEXT_PUBLIC_`) |
 
 Next.js charge automatiquement le fichier `.env`. Il n'est pas versionné : seul le modèle `.env.example` l'est.
 
-## Architecture : routes `/api` du front
+## Architecture : `fetch` direct vers le backend
 
 ```
-Navigateur ──fetch──▶ Routes /api du front (src/app/api) ──JWT──▶ Backend (port 8000)
-             cookie httpOnly                 lit le cookie, valide,
-             envoyé automatiquement          appelle le backend
+Page (serveur)          ──fetch + Authorization: Bearer <token>──▶ Backend (port 8000)
+Formulaire (navigateur) ──fetch + Authorization: Bearer <token>──▶ Backend
+                          token lu dans le cookie de session
 ```
 
-- Les pages et formulaires sont des **composants client** qui appellent les **routes `/api` du front** (_Route Handlers_ Next.js, fichiers `route.ts`). Toute la logique métier y est regroupée : validation des formulaires, enchaînement des appels au backend, messages d'erreur.
-- **Lecture** : le hook [`useApi`](src/hooks/useApi.ts) (`fetch` + `useEffect`) charge les données d'une route `GET`.
-- **Écriture** : [`sendToApi`](src/lib/api-client.ts) envoie le formulaire (`FormData`) à une route `POST`, `PUT` ou `DELETE`. Après une modification réussie, `notifyDataChanged()` demande aux données affichées de se recharger.
-- Chaque `page.tsx` reste un composant serveur pour définir le titre de l'onglet (`metadata`), puis affiche le composant client de la page.
-
-| Route                                      | Méthodes         | Rôle                                                               |
-| ------------------------------------------ | ---------------- | ------------------------------------------------------------------ |
-| `/api/auth/login`, `/api/auth/register`    | POST             | Connexion, inscription (pose le cookie)                            |
-| `/api/auth/logout`                         | POST             | Déconnexion (supprime le cookie)                                   |
-| `/api/account`                             | GET, PUT         | Utilisateur connecté ; modification du profil et mot de passe      |
-| `/api/dashboard`                           | GET              | Tâches assignées et projets correspondants                         |
-| `/api/projects`                            | GET, POST        | Projets (avec leurs tâches pour la progression) ; création         |
-| `/api/projects/:id`                        | GET, PUT, DELETE | Projet et ses tâches ; modification et contributeurs ; suppression |
-| `/api/projects/:id/tasks`                  | POST             | Création d'une tâche                                               |
-| `/api/projects/:id/tasks/generate`         | POST             | Propositions de tâches par l'IA (Gemini), sans enregistrement      |
-| `/api/projects/:id/tasks/:taskId`          | PUT, DELETE      | Modification, suppression d'une tâche                              |
-| `/api/projects/:id/tasks/:taskId/comments` | POST             | Ajout d'un commentaire                                             |
-| `/api/users/search?query=`                 | GET              | Recherche d'utilisateurs (choix des contributeurs)                 |
+- **Lecture** : chaque `page.tsx` est un composant serveur `async`. Elle appelle les routes du backend avec [`fetchBackend`](src/lib/backend.ts), par exemple `fetchBackend("/projects")`. Cette fonction lit le token dans le cookie (`cookies()`), l'envoie dans l'en-tête `Authorization` et renvoie la réponse du backend (`{ success, message, data }`). La page passe ensuite les données aux composants. Un fichier `loading.tsx` s'affiche pendant le chargement. Exemple : [`dashboard/page.tsx`](<src/app/(app)/dashboard/page.tsx>).
+- **Écriture** : les formulaires (composants client) valident la saisie, puis appellent le backend avec `fetch`, le token étant lu dans le cookie par `getToken()` ([`token.ts`](src/lib/token.ts)). Après une modification réussie, `router.refresh()` demande à la page de refaire ses `fetch`. Exemple : `saveProject` dans [`ProjectForm.tsx`](src/components/projects/ProjectForm.tsx) (modification du projet, puis ajout et retrait des contributeurs).
+- **Profil de l'utilisateur** : l'en-tête (initiales) et la page le demandent chacun ; Next ne fait qu'un seul appel pour deux `fetch` identiques dans le même rendu.
+- **Erreurs** : profil refusé par le backend (compte supprimé, base réinitialisée) → retour à `/login` ; projet inexistant ou inaccessible → page 404 ; autre erreur → [`error.tsx`](<src/app/(app)/error.tsx>) avec un bouton « Réessayer ».
+- Le front n'a **aucune route `/api`** : toute la logique métier est dans le backend.
 
 ## Authentification
 
-- Le JWT renvoyé par le backend est stocké dans un **cookie `httpOnly`**, `SameSite=Lax` et `Secure` en production : il est inaccessible au JavaScript du navigateur (pas de `localStorage`), donc protégé d'un vol par XSS. `SameSite=Lax` empêche aussi un autre site d'envoyer le cookie avec une requête `POST`, `PUT` ou `DELETE` vers les routes `/api` (CSRF). Le cookie expire en même temps que le token.
-- Les **routes `/api`** lisent le cookie et transmettent le token au backend ([`src/lib/backend.ts`](src/lib/backend.ts)), qui vérifie sa signature à chaque appel. Sans session valide, une route répond `401` et le navigateur renvoie vers `/login`.
-- Le **proxy** ([`src/proxy.ts`](src/proxy.ts)) redirige vers `/login` toute page protégée demandée sans token valide, et renvoie vers `/dashboard` un utilisateur connecté qui ouvre `/login` ou `/register`. Il ne s'applique pas aux routes `/api`.
+- **Connexion et inscription** : les formulaires ([`LoginForm`](src/components/auth/LoginForm.tsx), [`RegisterForm`](src/components/auth/RegisterForm.tsx)) appellent directement `POST /auth/login` ou `POST /auth/register` du backend avec `fetch`. Le backend renvoie le JWT, que le formulaire range dans un cookie (`document.cookie`), valable 7 jours comme le token.
+- **Déconnexion** : le cookie est supprimé (`max-age=0`), puis retour à `/login`.
+- **Appels authentifiés** : le token est envoyé au backend dans l'en-tête `Authorization` (le backend ne lit pas les cookies). Le backend vérifie sa signature à chaque appel.
+- **Sécurité** : le cookie est `SameSite=Lax`, donc pas envoyé par les requêtes `POST`, `PUT` ou `DELETE` venant d'un autre site (CSRF). Il n'est pas `httpOnly`, puisqu'il est écrit par le JavaScript du navigateur : un script injecté (XSS) pourrait le lire. React échappe les contenus affichés, ce qui limite ce risque. En production, le site est servi en HTTPS.
+- Le **proxy** ([`src/proxy.ts`](src/proxy.ts)) redirige vers `/login` toute page protégée demandée sans token valide, et renvoie vers `/dashboard` un utilisateur connecté qui ouvre `/login` ou `/register`.
 - Erreurs gérées : champs vides ou invalides, identifiants incorrects (même message pour un compte inexistant, pour ne pas révéler quels emails sont inscrits), email déjà utilisé, backend injoignable.
 
 ## Scripts
@@ -78,7 +67,7 @@ Navigateur ──fetch──▶ Routes /api du front (src/app/api) ──JWT─�
 
 ## Tests end-to-end
 
-Les tests du dossier [`e2e/`](e2e) utilisent **Playwright** : un vrai navigateur parcourt l'application comme un utilisateur (pages, routes `/api`, cookie, backend, base de données). Chaque scénario est joué sur **ordinateur** et sur **mobile** (Pixel 7).
+Les tests du dossier [`e2e/`](e2e) utilisent **Playwright** : un vrai navigateur parcourt l'application comme un utilisateur (pages, cookie, backend, base de données). Chaque scénario est joué sur **ordinateur** et sur **mobile** (Pixel 7).
 
 | Fichier               | Scénarios                                                                                                    |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -116,10 +105,11 @@ Droits appliqués dans l'interface (et vérifiés par le backend) : le propriét
 
 Le bouton « IA » de la page projet ouvre une modale : l'utilisateur décrit son besoin, l'IA propose jusqu'à 6 tâches (titre, description, échéance), puis il coche celles à ajouter.
 
-- **Fournisseur** : Gemini (`gemini-3.1-flash-lite` par défaut, modifiable avec `GEMINI_MODEL`), appelé avec `fetch` : aucune dépendance ajoutée. Clé gratuite sur [Google AI Studio](https://aistudio.google.com), à mettre dans `GEMINI_API_KEY`.
-- **Sécurité** : la clé reste sur le serveur ; le navigateur n'appelle que la route `/api/projects/:id/tasks/generate`, qui vérifie aussi que l'utilisateur est membre du projet.
-- **Fiabilité** : la réponse est demandée au format JSON (schéma imposé), puis revérifiée par la route (titres, longueur, dates valides et futures). Délai maximal de 30 secondes et messages clairs en cas de quota atteint ou de service surchargé.
-- **Contrôle** : rien n'est enregistré sans validation de l'utilisateur ; les tâches retenues passent par la route de création habituelle, avec les mêmes validations.
+- **Route du backend** : `POST /projects/:id/tasks/generate` ([`backend/src/controllers/aiController.ts`](../backend/src/controllers/aiController.ts)), corps `{ prompt }` (5 à 500 caractères). Elle vérifie que l'utilisateur est membre du projet et renvoie `{ tasks }` sans rien enregistrer.
+- **Fournisseur** : Gemini (`gemini-3.1-flash-lite` par défaut, modifiable avec `GEMINI_MODEL`), appelé avec `fetch` : aucune dépendance ajoutée. Clé gratuite sur [Google AI Studio](https://aistudio.google.com), à mettre dans `GEMINI_API_KEY` du `.env` du **backend**.
+- **Sécurité** : la clé reste sur le backend ; le front n'appelle que la route du backend, jamais Gemini directement.
+- **Fiabilité** : la réponse est demandée au format JSON (schéma imposé), puis revérifiée par le backend (titres, longueur, dates valides et futures). Délai maximal de 30 secondes et messages clairs en cas de quota atteint ou de service surchargé.
+- **Contrôle** : rien n'est enregistré sans validation de l'utilisateur ; les tâches retenues passent par la même fonction de création que le formulaire (`saveTask`), avec les mêmes validations.
 
 ### Choix d'implémentation
 
@@ -134,18 +124,12 @@ Le routing utilise l'**App Router** de Next.js : chaque dossier de `src/app` est
 
 ```
 src/
-├── proxy.ts                  # Contrôle d'accès avant chaque requête (ex-middleware)
+├── proxy.ts                  # Contrôle d'accès avant chaque requête de page (ex-middleware)
 ├── app/
 │   ├── layout.tsx            # Layout racine : <html>, polices, métadonnées
 │   ├── page.tsx              # « / » → redirige vers /dashboard
 │   ├── not-found.tsx         # Page 404
 │   ├── globals.css           # Tailwind + design tokens
-│   ├── api/                  # Routes /api (route.ts) : logique métier, appels au backend
-│   │   ├── auth/             # login, register, logout
-│   │   ├── account/
-│   │   ├── dashboard/
-│   │   ├── projects/         # projets, puis [id]/tasks/[taskId]/comments
-│   │   └── users/search/
 │   ├── (auth)/               # Pages sans navigation
 │   │   ├── layout.tsx
 │   │   ├── login/            # /login
@@ -167,8 +151,8 @@ src/
 │   ├── projects/             # Carte projet, formulaire, contributeurs
 │   ├── tasks/                # Tâches d'un projet, formulaire, commentaires, calendrier
 │   └── ui/                   # Composants réutilisables (Button, Modal, Tag, MultiSelect…)
-├── hooks/                    # Hooks React (chargement via /api, formulaires des modales, focus sur erreur)
-├── lib/                      # Appels au backend et aux routes /api, session, validation, formatage, règles d'affichage
+├── hooks/                    # Hooks React (formulaires des modales, focus sur erreur)
+├── lib/                      # fetchBackend, cookie du token, validation, formatage, règles d'affichage
 └── types/                    # Types partagés (réponses de l'API, formulaires)
 ```
 

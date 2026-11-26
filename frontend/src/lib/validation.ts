@@ -1,7 +1,7 @@
 /*
- * Formulaires reçus par les routes /api : lecture des champs, puis règles de
- * validation alignées sur celles du backend (backend/src/utils/validation.ts)
- * pour afficher l'erreur avant l'appel API.
+ * Lecture des champs d'un formulaire, puis règles de validation alignées sur
+ * celles du backend (backend/src/utils/validation.ts) pour afficher l'erreur
+ * avant l'appel API. Utilisé dans le navigateur et par les routes /api.
  */
 
 /** Valeur texte d'un champ, sans espaces superflus ("" si absent). */

@@ -4,8 +4,8 @@ import { MAIN_CONTENT_ID, SkipLink } from "@/components/layout/SkipLink";
 
 /**
  * Layout des pages connectées : en-tête avec navigation, contenu, pied de page.
- * L'accès est contrôlé par le proxy (src/proxy.ts) et par les routes /api (src/app/api),
- * pas ici : un layout n'est pas ré-exécuté à chaque navigation.
+ * L'accès est contrôlé par le proxy (src/proxy.ts) et par le backend, qui vérifie
+ * le token à chaque appel ; pas ici : un layout n'est pas ré-exécuté à chaque navigation.
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (

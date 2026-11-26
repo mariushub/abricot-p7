@@ -1,15 +1,8 @@
 /*
  * Types des réponses du backend (vérifiés sur le code et des réponses réelles).
+ * Chaque réponse a la forme { success, message, data } : ces types décrivent `data`.
  * Les dates sont des chaînes ISO. Les champs facultatifs valent null.
  */
-
-/** Enveloppe commune à toutes les réponses du backend. */
-export type ApiResponse<T> = {
-  success: boolean;
-  message: string;
-  data?: T;
-  error?: string;
-};
 
 export type ProjectRole = "ADMIN" | "CONTRIBUTOR";
 export type TaskStatus = "TODO" | "IN_PROGRESS" | "DONE" | "CANCELLED";
@@ -61,7 +54,7 @@ export type ProjectDetail = ProjectSummary & {
   tasks: TaskBase[];
 };
 
-/** Tâche proposée par l'IA (POST /api/projects/:id/tasks/generate), pas encore enregistrée. */
+/** Tâche proposée par l'IA (POST /projects/:id/tasks/generate du backend), pas encore enregistrée. */
 export type GeneratedTask = {
   title: string;
   description: string;
